@@ -38,8 +38,21 @@ class IsChargeur(permissions.BasePermission):
         return _a_le_role(request.user, Entreprise.TYPE_CHARGEUR)
 
 
+class IsTransporteur(permissions.BasePermission):
+    """Autorise uniquement les utilisateurs dont le rôle est « transporteur »."""
+    message = "Réservé aux transporteurs (compte de rôle transporteur avec son entreprise enregistrée)."
+
+    def has_permission(self, request, view):
+        return _a_le_role(request.user, Entreprise.TYPE_TRANSPORTEUR)
+
+
 class IsOwnerEntrepriseOrAdmin(permissions.BasePermission):
-    """Accès à un objet réservé à l'entreprise propriétaire (ou à un admin)."""
+    """Accès à un objet réservé à l'entreprise propriétaire (ou à un admin).
+
+    Le champ propriétaire est lu sur la vue (attribut owner_field, « entreprise » par défaut) :
+    Expedition et Vehicule utilisent « entreprise », Offre « transporteur ». Une seule classe
+    sert donc les trois ressources, sans duplication.
+    """
     message = "Vous n'êtes pas propriétaire de cette ressource."
 
     def has_object_permission(self, request, view, obj):
@@ -47,4 +60,5 @@ class IsOwnerEntrepriseOrAdmin(permissions.BasePermission):
         if est_admin(request.user):
             return True
         entreprise = entreprise_de(request.user)
-        return entreprise is not None and obj.entreprise_id == entreprise.pk
+        owner_field = getattr(view, 'owner_field', 'entreprise')
+        return entreprise is not None and getattr(obj, f'{owner_field}_id') == entreprise.pk

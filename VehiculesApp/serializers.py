@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from DjangoProject2.api_mixins import ModelCleanMixin
+from EntreprisesApp.mixins import entreprise_de
 
 from .models import Vehicule
 
@@ -12,4 +13,10 @@ class VehiculeSerializer(ModelCleanMixin, serializers.ModelSerializer):
     class Meta:
         model = Vehicule
         fields = '__all__'
-        read_only_fields = ['created_at', 'updated_at']
+        # entreprise : déduite de l'utilisateur authentifié (perform_create de la vue)
+        read_only_fields = ['entreprise', 'created_at', 'updated_at']
+
+    def preparer_instance(self, instance):
+        request = self.context.get('request')
+        if instance.entreprise_id is None and request is not None:
+            instance.entreprise = entreprise_de(request.user)
