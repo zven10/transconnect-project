@@ -84,6 +84,10 @@ class ExpeditionViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated(), IsOwnerEntrepriseOrAdmin()]
         return [IsAuthenticated()]
 
+    def perform_create(self, serializer):
+        # Ne plus faire confiance au client : l'entreprise est celle du compte authentifié
+        serializer.save(entreprise=self.request.user.entreprise)
+
     @action(detail=True, methods=['get'])
     def offres(self, request, pk=None):
         """GET /api/expeditions/{id}/offres/ : les offres reçues par une expédition."""

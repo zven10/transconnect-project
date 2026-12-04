@@ -2,6 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from DjangoProject2.api_mixins import ModelCleanMixin
+from EntreprisesApp.mixins import entreprise_de
 
 from .models import Expedition
 
@@ -23,7 +24,15 @@ class ExpeditionSerializer(ModelCleanMixin, serializers.ModelSerializer):
         fields = '__all__'
         # statut : piloté par le cycle de vie (acceptation d'une offre, livraison…), jamais
         # saisi librement par le client de l'API.
-        read_only_fields = ['reference', 'statut', 'created_at', 'updated_at']
+        # entreprise : déduite de l'utilisateur authentifié (perform_create), jamais du corps
+        # de la requête -> un chargeur ne peut plus publier au nom d'une autre entreprise.
+        read_only_fields = ['reference', 'entreprise', 'statut', 'created_at', 'updated_at']
+
+    def preparer_instance(self, instance):
+        # À la création, la copie validée par clean() reçoit l'entreprise que perform_create fixera
+        request = self.context.get('request')
+        if instance.entreprise_id is None and request is not None:
+            instance.entreprise = entreprise_de(request.user)
 
     def validate_date_souhaitee(self, value):
         # En modification, une date déjà enregistrée (devenue passée) reste acceptée telle quelle.
