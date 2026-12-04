@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -159,7 +160,8 @@ REST_FRAMEWORK = {
     # Ordre important : le PREMIER authentifieur fournit l'en-tête WWW-Authenticate. Token en tête
     # -> un anonyme reçoit 401 ; avec Session en tête (pas d'en-tête possible), il recevrait 403.
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework_simplejwt.authentication.JWTAuthentication',   # Authorization: Bearer <access>
+        'rest_framework.authentication.TokenAuthentication',            # Authorization: Token <token>
         'rest_framework.authentication.SessionAuthentication',
         'rest_framework.authentication.BasicAuthentication',
     ],
@@ -167,4 +169,13 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+}
+
+# JWT (SimpleJWT) : jetons signés avec SECRET_KEY (lue depuis .env, jamais versionnée)
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    # Clé primaire personnalisée de Utilisateur (pas de champ id) : sans cette ligne,
+    # l'obtention d'un jeton échoue en 500 (AttributeError).
+    'USER_ID_FIELD': 'user_id',
 }

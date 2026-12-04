@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import include, path
 from rest_framework.authtoken.views import obtain_auth_token
 from rest_framework.routers import DefaultRouter
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from EntreprisesApp.api_views import EntrepriseViewSet
 from EntreprisesApp.views import InscriptionView
@@ -38,4 +39,6 @@ urlpatterns = [
     # Authentification de l'API
     path('api-auth/', include('rest_framework.urls')),   # login/logout de la Browsable API (session)
     path('api/auth/token/', obtain_auth_token),           # POST username/password -> {"token": ...}
+    path('api/auth/jwt/', TokenObtainPairView.as_view()),  # -> {"refresh": ..., "access": ...}
+    path('api/auth/jwt/refresh/', TokenRefreshView.as_view()),  # refresh -> nouvel access
 ]
