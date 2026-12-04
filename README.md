@@ -122,3 +122,89 @@ Les pages de lecture (listes et détails) restent publiques ; les boutons Modifi
 **L'autorisation** répond à « as-tu le droit de faire *ceci* sur *cet objet* ? ». Lors de la manipulation de la section VII, le transporteur A, correctement connecté, a pu ouvrir `/vehicules/2/modifier/` et modifier puis supprimer le véhicule du transporteur B : `UpdateView` chargeait l'objet avec `Vehicule.objects.all()` puis `pk=2`, sans regarder à qui il appartenait. Être connecté ne donnait donc aucune garantie sur les données touchées.
 
 La correction se fait à deux niveaux : par **rôle** (`UserPassesTestMixin.test_func()` → 403 si l'entreprise n'est pas du bon type) et par **appartenance** (`get_queryset()` filtré sur `request.user.entreprise` → 404, pour ne même pas confirmer que l'objet existe). Comme pour le mass assignment, tout ce qui touche à l'appartenance est décidé côté serveur à partir de `request.user`, jamais à partir d'une valeur envoyée par le client (champ de formulaire, paramètre `entreprise_id` ou `pk` dans l'URL).
+
+## Workshop DRF — Partie A
+
+Branche `jalon-2`. Chaque application a son `serializers.py` et son `api_views.py` ; les règles communes de validation sont dans `DjangoProject2/api_mixins.py`.
+
+### A1.1 — Inventaire : où vit chaque règle dans le modèle `Expedition` ?
+
+| Règle | `validators=[...]` | `clean()` | `save()` | `constraints` | Absente |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Poids strictement positif | ✔ (`MinValueValidator(0.01)`) | | (via `full_clean()`) | | |
+| Entreprise de type chargeur | | ✔ | (via `full_clean()`) | | |
+| Villes de départ et d'arrivée différentes | | | | | ✔ |
+| Date souhaitée non passée | | | | | ✔ |
+
+Preuve dans le shell (`full_clean()` sur une expédition avec une entreprise transporteur, un poids de -5, Sfax → Sfax et une date de 2020) : `{'poids_kg': ['Le poids doit être strictement positif.'], 'entreprise': ['Une expédition doit être publiée par une entreprise de type chargeur.']}`. Les villes identiques et la date passée ne sont pas signalées : le modèle ne les connaît pas.
+
+### A2 — CRUD avec `APIView` (`ExpeditionList`, `ExpeditionDetail`)
+
+| # | Requête | Attendu | Observé |
+|---|---|---|---|
+| 1 | `GET /api/expeditions/` | 200 + liste JSON | 200 |
+| 2 | `POST` jeu de données valide | 201 + objet créé (référence générée) | 201 (`EXP-26-00010`) |
+| 3 | `POST` poids négatif | 400 + message | 400 `{"poids_kg": ["Assurez-vous que cette valeur est supérieure ou égale à 0.01."]}` |
+| 4 | `GET /api/expeditions/{id}/` | 200 | 200 |
+| 5 | `GET /api/expeditions/9999/` | 404 | 404 |
+| 6 | `PUT` avec toutes les données | 200 | 200 |
+| 7 | `PUT` avec un payload incomplet | 400 | 400 (`ville_depart`, `ville_arrivee`, `poids_kg`, `date_souhaitee`, `entreprise` : « Ce champ est obligatoire. ») |
+| 8 | `PATCH {"description": "..."}` | 200 | 200 (seule la description change) |
+| 9 | `DELETE /api/expeditions/{id}/` | 204 sans corps | 204 |
+| 10 | `DELETE` du même id | 404 | 404 |
+
+Rejoué après le passage au `ModelViewSet` + `DefaultRouter` : mêmes codes.
+
+> Note Windows : envoyer des accents (« céramique ») avec `curl -d '...'` depuis Git Bash donne `400 JSON parse error - 'utf-8' codec can't decode byte 0xe9` (la console n'envoie pas de l'UTF-8). Écrire le JSON dans un fichier UTF-8 et utiliser `curl --data-binary @fichier.json`, ou passer par la Browsable API / Postman.
+
+### A2.1 — Le serializer applique-t-il les règles ? (avant les validations)
+
+| # | `POST` | Observé | Explication |
+|---|---|---|---|
+| 1 | Jeu de données valide | 201 | |
+| 2 | `poids_kg = -5` | 400 | `MinValueValidator` du champ, repris automatiquement par `ModelSerializer` (avec le message de DRF) |
+| 3 | `poids_kg = 0` | 400 | idem |
+| 4 | entreprise de type transporteur | **500** | la règle est dans `clean()`, que DRF n'appelle pas ; `save()` rappelle `full_clean()` → `ValidationError` Django non gérée |
+| 5 | `ville_arrivee = ville_depart` | **201** | règle absente : donnée invalide enregistrée |
+| 6 | date passée (2020-01-01) | **201** | règle absente : donnée invalide enregistrée |
+
+### A2.4 — Après les validations du serializer
+
+`ModelCleanMixin.validate()` exécute `Model.clean()` sur une **copie** de l'instance (en PATCH, les champs absents gardent leur valeur ; l'objet réel n'est pas touché si la validation échoue) et convertit les erreurs en 400. `ExpeditionSerializer` ajoute les règles propres à l'API.
+
+| # | `POST` | Observé |
+|---|---|---|
+| 1 | Jeu de données valide | 201 |
+| 2–3 | `poids_kg = -5` / `0` | 400 `{"poids_kg": [...]}` |
+| 4 | entreprise transporteur | 400 `{"entreprise": ["Une expédition doit être publiée par une entreprise de type chargeur."]}` |
+| 5 | `" SFAX "` → `"Sfax"` (casse et espaces ignorés) | 400 `{"ville_arrivee": ["La ville d'arrivée doit être différente de la ville de départ."]}` |
+| 6 | date passée | 400 `{"date_souhaitee": ["La date souhaitée ne peut pas être dans le passé."]}` |
+| — | `PATCH {"ville_depart": "tunis"}` sur Sfax → Tunis | 400 (l'autre ville vient de l'instance) |
+| — | `"statut": "livree"` dans le POST | ignoré (champ en lecture seule), statut `publiee` |
+
+### Questions
+
+1. **APIView vs ModelViewSet.** Avec `APIView` : 2 classes et 7 méthodes (`get`/`post` ; `get_object`, `get`, `put`, `patch`, `delete`), avec chaque code de statut écrit à la main. Avec `ModelViewSet` : 1 classe, 2 attributs (`queryset`, `serializer_class`), aucune méthode, et le `DefaultRouter` génère les routes. On gagne le code répétitif (validation → 400, 201, 204, 404 via `get_object_or_404`), des routes cohérentes, la page racine `/api/`, et des points d'extension uniformes (`get_queryset`, `get_permissions`, `perform_create`, `@action`) réutilisés ensuite pour la sécurité, la pagination et les filtres.
+2. **Quand garder une APIView / `@api_view` ?** Pour un endpoint qui n'est pas un CRUD sur un modèle : un calcul (devis selon poids et distance), une statistique agrégée, un webhook, une opération sur plusieurs ressources, ou un endpoint d'authentification (comme `obtain_auth_token`). Pour une action liée à une ressource, un `@action` sur le ViewSet suffit (ex. `/api/expeditions/{id}/offres/`).
+3. **PUT incomplet → 400, PATCH → 200.** `PUT` est un remplacement complet : le serializer est construit sans `partial`, donc chaque champ requis absent est une erreur. `PATCH` construit le serializer avec `partial=True` : seuls les champs fournis sont validés et modifiés, les autres gardent leur valeur.
+4. **Où vit chaque règle ?** Poids > 0 : dans le modèle (`validators`), car c'est un invariant de la donnée, appliqué partout (admin, formulaires, ORM via `save()`) ; DRF le reprend automatiquement. Entreprise chargeur : dans le modèle (`clean()`), car c'est une règle métier vraie quel que soit le canal ; l'API l'applique via `ModelCleanMixin`. Villes différentes et date non passée : dans le serializer, ce sont des règles de **saisie** (une date devient « passée » avec le temps : la mettre dans `clean()` rendrait invalides, et non enregistrables par `save()`, toutes les expéditions anciennes). L'admin applique `clean()` car il passe par un `ModelForm`, dont `is_valid()` appelle `full_clean()` ; un `ModelSerializer` n'est pas un formulaire Django et ne valide que les champs et ses propres méthodes `validate_*` / `validate()`.
+5. **500 vs 400.** Une `ValidationError` levée par le serializer pendant `is_valid()` est attendue par DRF, qui la transforme en réponse 400 avec le détail des erreurs. Une exception levée dans `save()` arrive après la validation, pendant l'enregistrement : c'est une `django.core.exceptions.ValidationError` (pas celle de DRF) que la vue ne gère pas, donc une erreur serveur 500, sans message exploitable pour le client.
+6. **`entreprise` fournie par le client.** N'importe quel client peut publier une expédition au nom de n'importe quelle entreprise chargeur (usurpation), et les données ne prouvent plus qui a publié quoi. L'entreprise doit être déduite de l'utilisateur authentifié et le champ passer en lecture seule : c'est ce que fait le workshop Sécurité (étape A4).
+
+## API REST
+
+Toutes les routes exigent un utilisateur authentifié (voir « Sécurité »). Listes paginées (`?page=`, 10 par page).
+
+| Endpoint | Méthodes | Filtres / recherche / tri |
+|---|---|---|
+| `/api/` | GET | page racine du `DefaultRouter` |
+| `/api/expeditions/` · `/api/expeditions/{id}/` | GET, POST · GET, PUT, PATCH, DELETE | `?statut=`, `?ville_depart=`, `?ville_arrivee=`, `?entreprise=`, `?search=` (référence, villes, description), `?ordering=date_souhaitee\|poids_kg\|created_at` |
+| `/api/expeditions/{id}/offres/` | GET | offres reçues par l'expédition (`@action`) |
+| `/api/vehicules/` · `/api/vehicules/{id}/` | GET, POST · GET, PUT, PATCH, DELETE (409 si le véhicule est référencé par une offre) | `?type_vehicule=`, `?disponible=`, `?entreprise=`, `?search=` (immatriculation), `?ordering=immatriculation\|capacite_kg` |
+| `/api/offres/` · `/api/offres/{id}/` | GET, POST · GET, PUT, PATCH, DELETE | `?statut=`, `?expedition=`, `?transporteur=`, `?ordering=prix\|delai_jours\|created_at` |
+| `/api/entreprises/` · `/api/entreprises/{id}/` | GET (lecture seule) | `?type_entreprise=`, `?search=` (raison sociale, matricule) |
+| `/api/auth/token/` | POST | `{"username", "password"}` → `{"token"}` |
+| `/api/auth/jwt/` · `/api/auth/jwt/refresh/` | POST | → `{"access", "refresh"}` · `{"refresh"}` → `{"access"}` |
+| `/api-auth/login/` | GET, POST | connexion par session pour la Browsable API |
+
+`Utilisateur` n'est pas exposé, et `EntrepriseSerializer` ne publie pas le champ `utilisateur`. Champs en lecture seule : `reference`, `statut` et `entreprise` (Expedition) ; `entreprise` (Vehicule) ; `transporteur`, `statut` et, en modification, `expedition` (Offre).
