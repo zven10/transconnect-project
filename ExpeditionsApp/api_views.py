@@ -82,6 +82,9 @@ class ExpeditionViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated(), IsChargeur()]
         if self.action in ('update', 'partial_update', 'destroy'):
             return [IsAuthenticated(), IsOwnerEntrepriseOrAdmin()]
+        if self.action == 'offres':
+            # Révèle les prix de tous les transporteurs : chargeur propriétaire ou admin seulement
+            return [IsAuthenticated(), IsOwnerEntrepriseOrAdmin()]
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
@@ -91,7 +94,7 @@ class ExpeditionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def offres(self, request, pk=None):
         """GET /api/expeditions/{id}/offres/ : les offres reçues par une expédition."""
-        expedition = self.get_object()
+        expedition = self.get_object()   # -> has_object_permission (propriétaire ou admin)
         offres = expedition.offres.select_related('transporteur', 'vehicule')
         page = self.paginate_queryset(offres)
         if page is not None:
