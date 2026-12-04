@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     'OffresApp',
     'VehiculesApp',
     'rest_framework',
+    'rest_framework.authtoken',   # table authtoken_token (un token par utilisateur)
     'django_filters',
 ]
 
@@ -155,4 +156,11 @@ REST_FRAMEWORK = {
     # Listes paginées : ?page=2 (évite de renvoyer toute la table en une réponse)
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 10,
+    # Ordre important : le PREMIER authentifieur fournit l'en-tête WWW-Authenticate. Token en tête
+    # -> un anonyme reçoit 401 ; avec Session en tête (pas d'en-tête possible), il recevrait 403.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.BasicAuthentication',
+    ],
 }

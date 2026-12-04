@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.urls import include, path
+from rest_framework.authtoken.views import obtain_auth_token
 from rest_framework.routers import DefaultRouter
 
 from EntreprisesApp.api_views import EntrepriseViewSet
@@ -34,4 +35,7 @@ urlpatterns = [
     # path('api/expeditions/', ExpeditionList.as_view()),
     # path('api/expeditions/<int:pk>/', ExpeditionDetail.as_view()),
     path('api/', include(router.urls)),
+    # Authentification de l'API
+    path('api-auth/', include('rest_framework.urls')),   # login/logout de la Browsable API (session)
+    path('api/auth/token/', obtain_auth_token),           # POST username/password -> {"token": ...}
 ]
