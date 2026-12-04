@@ -10,16 +10,28 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / '.env')  # les variables déjà définies dans l'environnement restent prioritaires
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-*1xo)qu!$labod1mc!p_wb5)nwr#_3v4$dobp^-zdqxf7=^5#0'
+# Secrets lus depuis l'environnement / le fichier .env (jamais versionné, cf. .gitignore).
+# Copier .env.example en .env puis y mettre une clé générée localement.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY manquante : copiez .env.example en .env et renseignez une clé "
+        "(python -c \"from django.core.management.utils import get_random_secret_key as g; print(g())\")."
+    )
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -94,7 +106,8 @@ WSGI_APPLICATION = 'DjangoProject2.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'ghassen.sqlite3',
+        # DJANGO_DB_NAME permet de travailler sur une copie (tests manuels, curl) sans toucher la base
+        'NAME': os.environ.get('DJANGO_DB_NAME') or BASE_DIR / 'ghassen.sqlite3',
     }
 }
 
