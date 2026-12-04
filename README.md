@@ -13,18 +13,21 @@ Plateforme de mise en relation chargeurs / transporteurs (Django 5.2).
 
 ```powershell
 uv sync
+Copy-Item .env.example .env   # puis renseigner DJANGO_SECRET_KEY (clé générée, jamais versionnée)
 uv run python manage.py migrate
-uv run python manage.py seed_demo
+uv run python manage.py seed_demo --password "<mot de passe de démo>"
+uv run python manage.py seed_api --password "<mot de passe de test>"
 uv run python manage.py createsuperuser
 uv run python manage.py runserver
 ```
 
 - Site public : http://127.0.0.1:8000/
 - Admin : http://127.0.0.1:8000/admin/ — tableau de bord d'intégrité : http://127.0.0.1:8000/admin/health-check/
-- Tests : `uv run python manage.py test` (61 tests : règles métier, vues, action admin, health-check, authentification)
+- API REST : http://127.0.0.1:8000/api/ (Browsable API, connexion via http://127.0.0.1:8000/api-auth/login/)
+- Tests : `uv run python manage.py test` (102 tests : règles métier, vues, action admin, health-check, authentification web, API REST et sa sécurité)
 - Comptes : http://127.0.0.1:8000/comptes/login/ · http://127.0.0.1:8000/comptes/inscription/
 
-Base de données : `ghassen.sqlite3` (nom de l'étudiant). Les comptes créés par `seed_demo` ont le mot de passe `demo12345` : `sotupa.demo` (chargeur), `transsahel.demo` et `capbon.demo` (transporteurs).
+Base de données : `ghassen.sqlite3` (nom de l'étudiant). Comptes de démonstration du site (`seed_demo`) : `sotupa.demo` (chargeur), `transsahel.demo` et `capbon.demo` (transporteurs). Comptes de test de l'API (`seed_api`) : `chargeur_a`, `chargeur_b`, `transporteur_a`, `transporteur_b`, `admin_a`. Les mots de passe ne sont jamais écrits dans le dépôt : ils sont passés en `--password`, ou lus dans `TC_TEST_PASSWORD` (`.env`), sinon générés aléatoirement et affichés une seule fois.
 
 ## Partie Models
 
