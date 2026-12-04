@@ -57,7 +57,6 @@ INSTALLED_APPS = [
     'VehiculesApp',
     'rest_framework',
     'django_filters',
-
 ]
 
 # Modèle utilisateur personnalisé (hérite d'AbstractUser)
@@ -150,3 +149,10 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+# API REST (Django REST Framework)
+REST_FRAMEWORK = {
+    # Listes paginées : ?page=2 (évite de renvoyer toute la table en une réponse)
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 10,
+}

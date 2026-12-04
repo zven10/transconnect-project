@@ -1,10 +1,22 @@
 from django.contrib import admin
 from django.urls import include, path
+from rest_framework.routers import DefaultRouter
 
+from EntreprisesApp.api_views import EntrepriseViewSet
 from EntreprisesApp.views import InscriptionView
-from ExpeditionsApp.api_views import ExpeditionDetail, ExpeditionList
+from ExpeditionsApp.api_views import ExpeditionViewSet
+from OffresApp.api_views import OffreViewSet
+from VehiculesApp.api_views import VehiculeViewSet
 
 from .views import AccueilView
+
+# API REST : le routeur génère /api/<ressource>/ et /api/<ressource>/<pk>/ pour chaque ViewSet
+# (+ /api/expeditions/<pk>/offres/ pour l'@action) et une racine navigable /api/.
+router = DefaultRouter()
+router.register('expeditions', ExpeditionViewSet, basename='expedition')
+router.register('vehicules', VehiculeViewSet, basename='vehicule')
+router.register('offres', OffreViewSet, basename='offre')
+router.register('entreprises', EntrepriseViewSet, basename='entreprise')
 
 urlpatterns = [
     path('', AccueilView.as_view(), name='accueil'),
@@ -18,7 +30,8 @@ urlpatterns = [
     path('expeditions/', include('ExpeditionsApp.urls')),
     path('offres/', include('OffresApp.urls')),
 
-    # API REST (workshop DRF, étape A2 : APIView déclarées à la main)
-    path('api/expeditions/', ExpeditionList.as_view()),
-    path('api/expeditions/<int:pk>/', ExpeditionDetail.as_view()),
+    # API REST. Étape A2 (APIView, routes écrites à la main), remplacée par le routeur :
+    # path('api/expeditions/', ExpeditionList.as_view()),
+    # path('api/expeditions/<int:pk>/', ExpeditionDetail.as_view()),
+    path('api/', include(router.urls)),
 ]

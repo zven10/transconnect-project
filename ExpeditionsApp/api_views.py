@@ -1,7 +1,11 @@
 from django.shortcuts import get_object_or_404
-from rest_framework import status
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from OffresApp.serializers import OffreSerializer
 
 from .models import Expedition
 from .serializers import ExpeditionSerializer
@@ -52,3 +56,29 @@ class ExpeditionDetail(APIView):
     def delete(self, request, pk):
         self.get_object(pk).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ===========================================================================
+# Étape A3 — version ModelViewSet : les 6 actions (list, create, retrieve, update,
+# partial_update, destroy) et leurs codes de statut sont fournis par DRF ; les routes
+# sont générées par le DefaultRouter (DjangoProject2/urls.py). Les APIView ci-dessus
+# sont conservées pour comparaison mais ne sont plus routées.
+# ===========================================================================
+
+class ExpeditionViewSet(viewsets.ModelViewSet):
+    queryset = Expedition.objects.select_related('entreprise')
+    serializer_class = ExpeditionSerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['statut', 'ville_depart', 'ville_arrivee', 'entreprise']
+    search_fields = ['reference', 'ville_depart', 'ville_arrivee', 'description']
+    ordering_fields = ['date_souhaitee', 'poids_kg', 'created_at']
+
+    @action(detail=True, methods=['get'])
+    def offres(self, request, pk=None):
+        """GET /api/expeditions/{id}/offres/ : les offres reçues par une expédition."""
+        expedition = self.get_object()
+        offres = expedition.offres.select_related('transporteur', 'vehicule')
+        page = self.paginate_queryset(offres)
+        if page is not None:
+            return self.get_paginated_response(OffreSerializer(page, many=True).data)
+        return Response(OffreSerializer(offres, many=True).data)
