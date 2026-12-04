@@ -208,3 +208,87 @@ Toutes les routes exigent un utilisateur authentifié (voir « Sécurité »). L
 | `/api-auth/login/` | GET, POST | connexion par session pour la Browsable API |
 
 `Utilisateur` n'est pas exposé, et `EntrepriseSerializer` ne publie pas le champ `utilisateur`. Champs en lecture seule : `reference`, `statut` et `entreprise` (Expedition) ; `entreprise` (Vehicule) ; `transporteur`, `statut` et, en modification, `expedition` (Offre).
+
+## Workshop Sécurité — Partie A
+
+Comptes de test (créés par `seed_api`, mots de passe jamais versionnés) : `chargeur_a`, `chargeur_b`, `transporteur_a`, `transporteur_b`, `admin_a`.
+
+### A1 — Trois failles de l'API ouverte (observées sans authentification)
+
+1. **Création anonyme** : `POST /api/expeditions/` sans aucun identifiant → 201. N'importe qui sur Internet peut publier des expéditions (ou des offres, des véhicules).
+2. **Modification et suppression anonymes** : `PATCH` → 200, `DELETE /api/expeditions/{id}/` → 204 sur l'expédition de n'importe quelle entreprise. Aucune notion de propriétaire.
+3. **Le client choisit l'entreprise** : le champ `entreprise` vient du corps du POST. Même une fois authentifié, `chargeur_a` a publié une expédition avec `"entreprise": <pk de chargeur_b>` → 201, enregistrée au nom de l'entreprise B (usurpation). Il n'a même plus pu la modifier ensuite (403), preuve qu'elle ne lui « appartenait » pas.
+
+### A2 – A4 — Ce qui a été mis en place
+
+- `rest_framework.authtoken` + `DEFAULT_AUTHENTICATION_CLASSES` = JWT, Token, Session, Basic (JWT ajouté en partie B) ; routes `api-auth/` (session, Browsable API) et `api/auth/token/` (`obtain_auth_token`).
+- `DEFAULT_PERMISSION_CLASSES = [IsAuthenticated]` : premier verrou sur toute l'API.
+- `DjangoProject2/permissions.py` (le `config/permissions.py` de l'énoncé) : `IsChargeur`, `IsTransporteur` (rôle **et** entreprise du bon type enregistrée, sinon `perform_create` planterait sur un compte sans entreprise), `IsOwnerEntrepriseOrAdmin` (teste d'abord le rôle admin, car un admin n'a pas d'entreprise ; le rôle admin du projet vaut `'admin'`, et `IsAdminUser` de DRF ne convient pas : il teste `is_staff`).
+- `get_permissions()` par action dans les ViewSets ; `has_object_permission` est appelée par `get_object()`.
+- `entreprise` en lecture seule dans `ExpeditionSerializer` + `perform_create(serializer.save(entreprise=request.user.entreprise))`. Vérifié : `chargeur_a` envoie `"entreprise": <B>` → l'expédition est créée au nom de A.
+
+Basic : la requête `curl -u chargeur_a:...` renvoyait 200 comme sans `-u` tant qu'aucune permission n'était exigée (l'authentification identifie, elle ne restreint pas). Basic renvoie le mot de passe, simplement encodé en base64, à chaque requête : HTTPS obligatoire.
+
+### A5 — Matrice 401 / 403 (rejouée avec un token DRF)
+
+| # | Compte | Requête | Attendu | Observé |
+|---|---|---|---|---|
+| 1 | Anonyme | `GET /api/expeditions/` | 401 | 401 (`WWW-Authenticate: Token`) |
+| 2 | Token invalide | `GET` avec `Authorization: Token abc` | 401 | 401 « Token non valide. » |
+| 3 | chargeur_a | `GET /api/expeditions/` | 200 | 200 |
+| 4 | transporteur_a | `POST /api/expeditions/` | 403 | 403 « Réservé aux chargeurs… » |
+| 5 | chargeur_a | `POST` valide (avec `"entreprise": <B>` dans le corps) | 201, entreprise = A | 201, entreprise = A |
+| 6 | chargeur_a | `PATCH` d'une expédition de chargeur_b | 403 | 403 « Vous n'êtes pas propriétaire de cette ressource. » |
+| 7 | chargeur_a | `PATCH` de sa propre expédition | 200 | 200 |
+| 8 | chargeur_a | `DELETE` de sa propre expédition | 204 | 204 |
+| 9 | admin_a | `DELETE` d'une expédition de test de chargeur_b | 204 | 204 |
+| 10 | transporteur_a | `DELETE` de n'importe quelle expédition | 403 | 403 |
+
+### Questions
+
+1. **Cas 1 → 401, cas 4 → 403.** Au cas 1, le serveur ne sait pas qui appelle : c'est un échec d'**authentification** (401, avec un en-tête `WWW-Authenticate` qui indique comment s'authentifier). Au cas 4, l'utilisateur est identifié (`transporteur_a`) mais n'a pas le droit de créer une expédition : c'est un refus d'**autorisation** (403) ; se ré-authentifier ne changerait rien.
+2. **`SessionAuthentication` en premier.** Le cas 1 renvoie **403** (« Informations d'authentification non fournies. ») au lieu de 401, sans en-tête `WWW-Authenticate`. DRF demande au premier authentifieur l'en-tête à renvoyer ; la session (cookie) n'en a pas, et un 401 sans `WWW-Authenticate` est interdit par HTTP, donc DRF répond 403. Un client (application mobile, ERP) ne peut alors plus distinguer « pas connecté » de « pas autorisé ». Ordre d'origine rétabli (vérifié : 401).
+3. **Un chargeur qui déclare son expédition « livrée » par PATCH.** Ce n'est pas acceptable : le statut pilote des effets métier (le véhicule redevient disponible à `livree`/`annulee`, les nouvelles offres ne sont acceptées que sur `publiee`), et c'est le transporteur qui livre, pas le chargeur. Dans ce projet, `statut` est en lecture seule dans `ExpeditionSerializer` depuis l'étape A2.3 (un `"statut": "livree"` est ignoré, vérifié par un test). Il faudrait prévoir des transitions explicites (`@action` `annuler` pour le chargeur propriétaire, `demarrer` / `livrer` pour le transporteur de l'offre acceptée), chacune avec sa permission et un contrôle de l'état de départ (machine à états), plutôt qu'un champ modifiable librement.
+
+## Sécurité
+
+### Matrice des droits appliquée
+
+| Ressource | Lecture | Création | Modification / suppression |
+|---|---|---|---|
+| Expedition | tout authentifié | chargeur, pour sa propre entreprise (`entreprise` déduite) | chargeur propriétaire, ou admin |
+| Offre | admin : tout ; transporteur : ses offres ; chargeur : offres reçues sur ses expéditions (`get_queryset` → 404 hors périmètre) | transporteur, pour sa propre entreprise (`transporteur` déduit), avec un de ses véhicules | transporteur propriétaire, ou admin |
+| Vehicule | tout authentifié | transporteur, pour sa propre entreprise (`entreprise` déduite) | transporteur propriétaire, ou admin |
+| Entreprise | tout authentifié | non exposé (405) | non exposé (405) |
+| `/api/expeditions/{id}/offres/` | chargeur propriétaire de l'expédition, ou admin | — | — |
+
+`IsOwnerEntrepriseOrAdmin` lit le champ propriétaire dans l'attribut `owner_field` de la vue (`'entreprise'` par défaut, `'transporteur'` pour `OffreViewSet`) : une seule classe pour les trois ressources. La règle « le véhicule appartient au transporteur » ne compare plus deux champs fournis par le client : `OffreSerializer.validate_vehicule` compare `vehicule.entreprise` à l'entreprise de `self.context['request'].user`.
+
+Observé (B2) : `transporteur_a` qui force `"entreprise"` / `"transporteur": <transporteur_b>` → 201 au nom de A ; véhicule de B dans une offre de A → 400 ; offre de A lue ou modifiée par B → 404 ; offre reçue modifiée par le chargeur → 403 ; `/api/expeditions/{id}/offres/` → 403 pour un transporteur et pour un autre chargeur, 200 pour le propriétaire et l'admin ; suppression d'un véhicule référencé par une offre → 409.
+
+**Pourquoi un transporteur ne doit-il pas voir les offres de ses concurrents ?** Les offres sont des propositions commerciales confidentielles, comme des plis d'appel d'offres. Voir les prix et délais des autres permettrait de sous-enchérir d'un dinar au dernier moment, de déduire la stratégie tarifaire et la flotte d'un concurrent, voire de s'entendre sur les prix. Seul le chargeur, qui choisit, a besoin de comparer les offres reçues.
+
+### JWT (SimpleJWT)
+
+`JWTAuthentication` en tête des classes d'authentification ; `SIMPLE_JWT` : access 15 min, refresh 1 jour, `USER_ID_FIELD = 'user_id'` (clé primaire personnalisée, sinon 500 à l'obtention du jeton). Routes `api/auth/jwt/` et `api/auth/jwt/refresh/`.
+
+Observé : paire `{access, refresh}` obtenue (200) ; `Authorization: Bearer <access>` → 200 (le même jeton avec le mot-clé `Token` → 401) ; payload décodé localement : `token_type`, `exp`, `iat`, `jti`, `user_id` (`26userNN`) ; avec `ACCESS_TOKEN_LIFETIME` temporairement à 10 s : jeton expiré → 401, refresh → nouvel access → 200 (durée remise à 15 min) ; un caractère modifié dans le jeton → 401 (signature invalide, détectée sans accès à la base).
+
+**Pourquoi ne jamais mettre d'information secrète dans un JWT ?** Le payload est seulement encodé en base64url, pas chiffré : quiconque obtient le jeton (stockage du téléphone, logs, proxy) lit son contenu sans connaître la clé. La signature garantit que le contenu n'a pas été **modifié**, pas qu'il est **confidentiel**.
+
+| Critère | Token DRF | JWT (SimpleJWT) |
+|---|---|---|
+| Où est-il vérifié ? | en base : table `authtoken_token`, une requête SQL à chaque appel | par calcul : signature HMAC vérifiée avec la `SECRET_KEY`, sans consulter la base |
+| Durée de vie | illimitée (tant que la ligne existe), un seul token par utilisateur | courte pour l'access (15 min), refresh 1 jour pour en obtenir un nouveau |
+| Comment le révoquer ? | supprimer la ligne en base (effet immédiat) | attendre l'expiration de l'access ; pour un refresh, liste noire (`token_blacklist`) ou changer la `SECRET_KEY` (révoque tous les jetons) |
+| Idéal pour… | scripts, intégrations serveur à serveur simples, outils internes | applications mobiles / SPA / ERP, architectures avec plusieurs services, gros volume d'appels |
+
+### Secrets et dépôt
+
+- `SECRET_KEY` (qui signe aussi les JWT) lue dans `.env` (`DJANGO_SECRET_KEY`) ; `.env` est ignoré par Git, seul `.env.example` (sans valeur réelle) est versionné.
+- Les mots de passe des comptes de test ou de démo ne sont jamais écrits dans le code ni dans ce README (`--password`, `TC_TEST_PASSWORD`, ou génération aléatoire). Les tests créent leurs comptes avec un mot de passe aléatoire.
+- Aucun token n'est versionné (ils vivent dans la base de données, qui n'est pas publiée, ou côté client).
+
+### Résultat des tests
+
+`uv run python manage.py test` : **102 tests OK**, dont 41 tests d'API (`DjangoProject2/tests_api.py`) : authentification Token / Basic / JWT (obtention, refresh, jeton falsifié → 401, `user_id` dans le payload), matrice 401 / 403 des expéditions, validations du serializer, permissions et `entreprise` déduite pour les véhicules, périmètre des offres par rôle, `transporteur` déduit, action `offres` réservée, entreprises en lecture seule.
