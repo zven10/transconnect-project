@@ -2,9 +2,11 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from DjangoProject2.permissions import IsChargeur, IsOwnerEntrepriseOrAdmin
 from OffresApp.serializers import OffreSerializer
 
 from .models import Expedition
@@ -72,6 +74,15 @@ class ExpeditionViewSet(viewsets.ModelViewSet):
     filterset_fields = ['statut', 'ville_depart', 'ville_arrivee', 'entreprise']
     search_fields = ['reference', 'ville_depart', 'ville_arrivee', 'description']
     ordering_fields = ['date_souhaitee', 'poids_kg', 'created_at']
+
+    def get_permissions(self):
+        """Matrice des droits : lecture pour tout authentifié, création par un chargeur,
+        modification / suppression par le chargeur propriétaire ou un admin."""
+        if self.action == 'create':
+            return [IsAuthenticated(), IsChargeur()]
+        if self.action in ('update', 'partial_update', 'destroy'):
+            return [IsAuthenticated(), IsOwnerEntrepriseOrAdmin()]
+        return [IsAuthenticated()]
 
     @action(detail=True, methods=['get'])
     def offres(self, request, pk=None):
