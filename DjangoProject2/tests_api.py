@@ -21,47 +21,52 @@ from VehiculesApp.models import Vehicule
 PASSWORD = secrets.token_urlsafe(12)
 
 
+def creer_jeu_d_essai(cls):
+    """Comptes, entreprises, véhicules, expéditions et offres (partagés avec tests_mcp.py)."""
+    def compte(username, role, **extra):
+        return Utilisateur.objects.create_user(
+            username=username, email=f'{username.replace("_", ".")}.test@gmail.com',
+            password=PASSWORD, role=role, **extra)
+
+    def entreprise(user, raison, matricule, type_e):
+        return Entreprise.objects.create(
+            raison_sociale=raison, matricule_fiscal=matricule, type_entreprise=type_e,
+            adresse='Adresse de test suffisamment longue, Tunis', utilisateur=user)
+
+    cls.u_ca = compte('chargeur_a', 'chargeur')
+    cls.u_cb = compte('chargeur_b', 'chargeur')
+    cls.u_ta = compte('transporteur_a', 'transporteur')
+    cls.u_tb = compte('transporteur_b', 'transporteur')
+    cls.u_admin = compte('admin_a', Utilisateur.ROLE_ADMIN, is_staff=True)
+    cls.u_sans = compte('sans_entreprise', 'chargeur')
+    cls.ca = entreprise(cls.u_ca, 'Chargeur A', '1111111AAM000', 'chargeur')
+    cls.cb = entreprise(cls.u_cb, 'Chargeur B', '2222222BAM000', 'chargeur')
+    cls.ta = entreprise(cls.u_ta, 'Transporteur A', '3333333CAM000', 'transporteur')
+    cls.tb = entreprise(cls.u_tb, 'Transporteur B', '4444444DAM000', 'transporteur')
+
+    cls.v_ta = Vehicule.objects.create(immatriculation='100 TUN 1000', type_vehicule=Vehicule.CAMION_PORTEUR,
+                                       capacite_kg=12_000, entreprise=cls.ta)
+    cls.v_ta2 = Vehicule.objects.create(immatriculation='101 TUN 1001', type_vehicule=Vehicule.FOURGON,
+                                        capacite_kg=3_000, entreprise=cls.ta)
+    cls.v_tb = Vehicule.objects.create(immatriculation='200 TUN 2000', type_vehicule=Vehicule.SEMI_REMORQUE,
+                                       capacite_kg=25_000, entreprise=cls.tb)
+    cls.demain = timezone.localdate() + timedelta(days=7)
+    cls.exp_a = Expedition.objects.create(entreprise=cls.ca, ville_depart='Sfax', ville_arrivee='Tunis',
+                                          poids_kg=Decimal('850'), date_souhaitee=cls.demain)
+    cls.exp_b = Expedition.objects.create(entreprise=cls.cb, ville_depart='Bizerte', ville_arrivee='Sousse',
+                                          poids_kg=Decimal('1200'), date_souhaitee=cls.demain)
+    cls.offre_ta = Offre.objects.create(expedition=cls.exp_a, transporteur=cls.ta, vehicule=cls.v_ta,
+                                        prix=Decimal('500'), delai_jours=2)
+    cls.offre_tb = Offre.objects.create(expedition=cls.exp_a, transporteur=cls.tb, vehicule=cls.v_tb,
+                                        prix=Decimal('450'), delai_jours=3)
+    cls.offre_tb_expb = Offre.objects.create(expedition=cls.exp_b, transporteur=cls.tb, vehicule=cls.v_tb,
+                                             prix=Decimal('700'), delai_jours=1)
+
+
 class APIBase(APITestCase):
     @classmethod
     def setUpTestData(cls):
-        def compte(username, role, **extra):
-            return Utilisateur.objects.create_user(
-                username=username, email=f'{username.replace("_", ".")}.test@gmail.com',
-                password=PASSWORD, role=role, **extra)
-
-        def entreprise(user, raison, matricule, type_e):
-            return Entreprise.objects.create(
-                raison_sociale=raison, matricule_fiscal=matricule, type_entreprise=type_e,
-                adresse='Adresse de test suffisamment longue, Tunis', utilisateur=user)
-
-        cls.u_ca = compte('chargeur_a', 'chargeur')
-        cls.u_cb = compte('chargeur_b', 'chargeur')
-        cls.u_ta = compte('transporteur_a', 'transporteur')
-        cls.u_tb = compte('transporteur_b', 'transporteur')
-        cls.u_admin = compte('admin_a', Utilisateur.ROLE_ADMIN, is_staff=True)
-        cls.u_sans = compte('sans_entreprise', 'chargeur')
-        cls.ca = entreprise(cls.u_ca, 'Chargeur A', '1111111AAM000', 'chargeur')
-        cls.cb = entreprise(cls.u_cb, 'Chargeur B', '2222222BAM000', 'chargeur')
-        cls.ta = entreprise(cls.u_ta, 'Transporteur A', '3333333CAM000', 'transporteur')
-        cls.tb = entreprise(cls.u_tb, 'Transporteur B', '4444444DAM000', 'transporteur')
-
-        cls.v_ta = Vehicule.objects.create(immatriculation='100 TUN 1000', type_vehicule=Vehicule.CAMION_PORTEUR,
-                                           capacite_kg=12_000, entreprise=cls.ta)
-        cls.v_ta2 = Vehicule.objects.create(immatriculation='101 TUN 1001', type_vehicule=Vehicule.FOURGON,
-                                            capacite_kg=3_000, entreprise=cls.ta)
-        cls.v_tb = Vehicule.objects.create(immatriculation='200 TUN 2000', type_vehicule=Vehicule.SEMI_REMORQUE,
-                                           capacite_kg=25_000, entreprise=cls.tb)
-        cls.demain = timezone.localdate() + timedelta(days=7)
-        cls.exp_a = Expedition.objects.create(entreprise=cls.ca, ville_depart='Sfax', ville_arrivee='Tunis',
-                                              poids_kg=Decimal('850'), date_souhaitee=cls.demain)
-        cls.exp_b = Expedition.objects.create(entreprise=cls.cb, ville_depart='Bizerte', ville_arrivee='Sousse',
-                                              poids_kg=Decimal('1200'), date_souhaitee=cls.demain)
-        cls.offre_ta = Offre.objects.create(expedition=cls.exp_a, transporteur=cls.ta, vehicule=cls.v_ta,
-                                            prix=Decimal('500'), delai_jours=2)
-        cls.offre_tb = Offre.objects.create(expedition=cls.exp_a, transporteur=cls.tb, vehicule=cls.v_tb,
-                                            prix=Decimal('450'), delai_jours=3)
-        cls.offre_tb_expb = Offre.objects.create(expedition=cls.exp_b, transporteur=cls.tb, vehicule=cls.v_tb,
-                                                 prix=Decimal('700'), delai_jours=1)
+        creer_jeu_d_essai(cls)
 
     def en_tant_que(self, user):
         self.client.force_authenticate(user)
