@@ -25,9 +25,10 @@ def changer_disponibilite(
     disponible: Annotated[bool, Field(description='true : proposable dans de nouvelles offres ; false : indisponible')],
 ) -> dict:
     """Rend un véhicule disponible ou indisponible pour de nouvelles offres."""
-    entreprise_courante('transporteur')  # connecté et transporteur...
+    entreprise = entreprise_courante('transporteur')
     try:
-        vehicule = Vehicule.objects.get(pk=vehicule_id)
+        # L'id vient du LLM : on ne cherche que parmi les véhicules de l'entreprise du jeton
+        vehicule = Vehicule.objects.get(pk=vehicule_id, entreprise=entreprise)
     except Vehicule.DoesNotExist:
         raise ToolError(f'Véhicule {vehicule_id} introuvable.')
     vehicule.disponible = disponible
