@@ -2,6 +2,7 @@
 from datetime import date
 from typing import Annotated
 
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -38,3 +39,27 @@ def rechercher_expeditions(
     if poids_max_kg is not None:
         qs = qs.filter(poids_kg__lte=poids_max_kg)
     return ExpeditionSerializer(qs[:LIMITE], many=True).data
+
+
+@mcp.resource('transconnect://expeditions/{reference}', mime_type='application/json')
+def fiche_expedition(reference: str) -> dict:
+    """Fiche d'une expédition publiée, avec le nombre d'offres déjà reçues."""
+    # Rien de plus que rechercher_expeditions : uniquement les expéditions publiées
+    expedition = Expedition.objects.filter(reference=reference, statut=Expedition.PUBLIEE).first()
+    if expedition is None:
+        raise ResourceNotFoundError(f'Aucune expédition publiée {reference}.')
+    data = ExpeditionSerializer(expedition).data
+    data['nombre_offres'] = expedition.offres.count()
+    return data
+
+
+@mcp.prompt(title='Trajets compatibles avec mon véhicule')
+def trajets_compatibles(ville_depart: str, immatriculation: str) -> str:
+    """Prépare la demande du transporteur décrite dans l'étude de cas."""
+    return (
+        f'Je suis transporteur sur TransConnect. Trouve-moi les expéditions au départ de '
+        f'{ville_depart} cette semaine, compatibles avec mon véhicule {immatriculation}. '
+        f'Utilise mes_vehicules pour connaître sa capacité, puis rechercher_expeditions. '
+        f'Présente les résultats dans un tableau (référence, trajet, poids, date) '
+        f'et ne propose aucune offre sans ma confirmation.'
+    )
