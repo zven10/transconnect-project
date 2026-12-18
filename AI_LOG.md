@@ -74,3 +74,15 @@ Traçabilité de l'usage de l'IA (workshop PFW 2026-2027). Les commits concerné
   5. **Suppression d'un véhicule référencé** : `Offre.vehicule` est en `PROTECT` → `ProtectedError` (500) ; réponse 409 explicite.
   6. **Tests manuels sous Windows** : `curl -d` depuis Git Bash n'envoie pas d'UTF-8 (« céramique » → 400 JSON parse error) : relevés faits avec un client Python ; astuce notée dans le README.
 - **Vérifications** : 102 tests (41 nouveaux tests d'API) ; tableaux A2, A2.1, A2.4, matrice A5 et contrôles B1/B2 rejoués sur une copie de la base et reportés dans le README avec les codes réellement observés.
+
+## Entrée 7 — 18/12/2026 — Jalon 3 : serveur MCP
+
+- **Outil IA utilisé** : Claude (Claude Code)
+- **Prompt** : les deux énoncés (« Prise en main de MCP » et « Serveur MCP - TransConnect ») fournis sans autre consigne.
+- **Part de l'IA** : tout le code de la branche `jalon-3` depuis `jalon-2`, les tests, les relevés et les textes du README, **y compris le mini-projet individuel et son rapport court**.
+- **Adaptations par rapport à l'énoncé** :
+  1. `transporteur` et `entreprise` sont en lecture seule dans nos serializers : les passer dans `data`, comme dans l'énoncé, serait ignoré. Ils sont fixés par `enregistrer(serializer, transporteur=...)`, et l'utilisateur du jeton est fourni par `contexte_serializer()`.
+  2. Route des jetons : `/api/auth/jwt/` au lieu de `/api/token/` ; `DjangoProject2/` au lieu de `config/`.
+  3. `offres_recues` ajoute le nom du transporteur et le type de véhicule : le chargeur n'a pas d'autre outil pour les obtenir, et `comparer_offres` en a besoin.
+- **Erreur relevée pendant la revue** : un test attendait l'erreur de ressource à l'extérieur du client MCP, où elle est masquée par un `ExceptionGroup` ; elle est maintenant attendue à l'intérieur.
+- **Vérifications** : 121 tests ; tableaux relevés sur une copie de la base avec un client MCP Python et Inspector `--cli`. Non fait : interface graphique d'Inspector, essai avec un vrai LLM.
