@@ -1,3 +1,10 @@
+"""Jeu de données de démonstration du site web (idempotent).
+
+Mot de passe des comptes de démonstration : --password ou TC_TEST_PASSWORD (.env) ; sinon un
+mot de passe aléatoire est généré et affiché une seule fois. Jamais écrit dans le dépôt.
+"""
+import os
+import secrets
 from datetime import timedelta
 from decimal import Decimal
 
@@ -14,8 +21,15 @@ from VehiculesApp.models import Vehicule
 class Command(BaseCommand):
     help = "Jeu de données de démonstration TransConnect (idempotent)."
 
+    def add_arguments(self, parser):
+        parser.add_argument('--password', help='Mot de passe des comptes de démo (sinon TC_TEST_PASSWORD).')
+
     @transaction.atomic
     def handle(self, *args, **options):
+        password = options['password'] or os.environ.get('TC_TEST_PASSWORD')
+        genere = not password
+        if genere:
+            password = secrets.token_urlsafe(12)
         if Expedition.objects.exists():
             self.stdout.write(self.style.WARNING(
                 'Des expéditions existent déjà : seed ignoré (base non vide).'
@@ -27,7 +41,7 @@ class Command(BaseCommand):
                 username=username, email=f'{username}@gmail.com',
                 first_name=prenom, last_name=nom, telephone=tel,
             )
-            user.set_password('demo12345')
+            user.set_password(password)
             user.save()
             return user
 
@@ -96,3 +110,7 @@ class Command(BaseCommand):
             f'Seed OK : expéditions {exp1.reference} et {exp2.reference} créées '
             f'(+ 1 expédition en cours, 4 entreprises, 3 véhicules, 3 offres).'
         ))
+        if genere:
+            self.stdout.write(self.style.WARNING(
+                f'Mot de passe généré (affiché une seule fois, ne pas le versionner) : {password}'
+            ))

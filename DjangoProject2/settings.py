@@ -10,16 +10,29 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
+from datetime import timedelta
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / '.env')  # les variables déjà définies dans l'environnement restent prioritaires
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-*1xo)qu!$labod1mc!p_wb5)nwr#_3v4$dobp^-zdqxf7=^5#0'
+# Secrets lus depuis l'environnement / le fichier .env (jamais versionné, cf. .gitignore).
+# Copier .env.example en .env puis y mettre une clé générée localement.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY manquante : copiez .env.example en .env et renseignez une clé "
+        "(python -c \"from django.core.management.utils import get_random_secret_key as g; print(g())\")."
+    )
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -44,8 +57,8 @@ INSTALLED_APPS = [
     'OffresApp',
     'VehiculesApp',
     'rest_framework',
+    'rest_framework.authtoken',   # table authtoken_token (un token par utilisateur)
     'django_filters',
-
 ]
 
 # Modèle utilisateur personnalisé (hérite d'AbstractUser)
@@ -94,7 +107,8 @@ WSGI_APPLICATION = 'DjangoProject2.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'ghassen.sqlite3',
+        # DJANGO_DB_NAME permet de travailler sur une copie (tests manuels, curl) sans toucher la base
+        'NAME': os.environ.get('DJANGO_DB_NAME') or BASE_DIR / 'ghassen.sqlite3',
     }
 }
 
@@ -137,3 +151,31 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+# API REST (Django REST Framework)
+REST_FRAMEWORK = {
+    # Listes paginées : ?page=2 (évite de renvoyer toute la table en une réponse)
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 10,
+    # Ordre important : le PREMIER authentifieur fournit l'en-tête WWW-Authenticate. Token en tête
+    # -> un anonyme reçoit 401 ; avec Session en tête (pas d'en-tête possible), il recevrait 403.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',   # Authorization: Bearer <access>
+        'rest_framework.authentication.TokenAuthentication',            # Authorization: Token <token>
+        'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.BasicAuthentication',
+    ],
+    # Premier verrou : toute l'API exige un utilisateur authentifié (anonyme -> 401)
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+}
+
+# JWT (SimpleJWT) : jetons signés avec SECRET_KEY (lue depuis .env, jamais versionnée)
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    # Clé primaire personnalisée de Utilisateur (pas de champ id) : sans cette ligne,
+    # l'obtention d'un jeton échoue en 500 (AttributeError).
+    'USER_ID_FIELD': 'user_id',
+}
