@@ -7,3 +7,4 @@ mcp = MCPServer(
 )
 
 # Enregistrement des outils de chaque application (même rôle que le router DRF)
+import ExpeditionsApp.mcp_tools  # noqa: E402,F401
